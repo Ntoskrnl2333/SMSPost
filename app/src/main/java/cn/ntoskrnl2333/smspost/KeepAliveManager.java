@@ -93,6 +93,8 @@ public final class KeepAliveManager {
         Context app = context.getApplicationContext();
         scheduleWatchdogJob(app);
         ensureServiceRunning(app, "startAll");
+        // 服务已经在跑时 ensureServiceRunning 不会重启它，这里显式补一次队列投递。
+        SmsFlusher.flushAsync(app);
         StatusWidgetProvider.refreshAll(app);
     }
 

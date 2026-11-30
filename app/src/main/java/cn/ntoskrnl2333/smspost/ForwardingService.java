@@ -54,6 +54,8 @@ public class ForwardingService extends Service {
         public void run() {
             KeepAliveManager.noteHeartbeat(ForwardingService.this);
             StatusWidgetProvider.refreshAll(ForwardingService.this);
+            // 兜底补发：入队后若恰好断网，这里每分钟重试一次（无队列时只是一次空查询）。
+            SmsFlusher.flushAsync(ForwardingService.this);
             handler.postDelayed(this, KeepAliveManager.HEARTBEAT_WRITE_MS);
         }
     };

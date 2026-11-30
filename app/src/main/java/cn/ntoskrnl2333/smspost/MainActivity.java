@@ -5,8 +5,10 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.net.Uri;
@@ -82,7 +84,15 @@ public class MainActivity extends AppCompatActivity {
     private ValueAnimator authFieldsAnimator;
 
     private boolean serviceStartAttempted;
+    private boolean logsReceiverRegistered;
 
+    /** 队列/投递状态变化时由 SmsReceiver / SmsFlusher 发出，列表即时刷新。 */
+    private final BroadcastReceiver logsChangedReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            refreshLogs();
+        }
+    };
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -429,6 +439,16 @@ public class MainActivity extends AppCompatActivity {
         status.setText(sb.toString());
     }
 
+    private void registerLogsReceiver() {
+        if (logsReceiverRegistered) {
+            return;
+        }
+        ContextCompat.registerReceiver(this, logsChangedReceiver,
+                new IntentFilter(SmsFlusher.ACTION_LOGS_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+        logsReceiverRegistered = true;
+    }
+
     private void refreshLogs() {
         // 数据库会自动回退到应用内部存储，不再依赖“所有文件访问”权限。
         ioExecutor.execute(() -> {
@@ -481,10 +501,8 @@ public class MainActivity extends AppCompatActivity {
             requestRuntimePermissions();
             return;
         }
-        if (!hasStoragePermission()) {
-            // The in-page banner explains this and offers a "Grant" action.
-            return;
-        }
+        // 存储权限只决定日志库写在哪里（openDatabase 会自动回退到内部存储），
+        // 不能拿它当启动转发服务的前置条件，否则一旦被系统收回权限，转发就整体停摆。
         requestIgnoreBatteryOptimizations();
         startSmsService();
     }
@@ -593,7 +611,8 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        boolean allGranted = hasSmsPermission() && hasNotificationPermission() && hasStoragePermission();
+        registerLogsReceiver();
+        boolean allGranted = hasSmsPermission() && hasNotificationPermission();
         if (allGranted && !serviceStartAttempted && !KeepAliveManager.isUserStopped(this)) {
             // Same as the original flow: ask for the battery-optimisation exemption
             // before the first service start of this activity instance.
@@ -602,6 +621,15 @@ public class MainActivity extends AppCompatActivity {
         }
         updateStatus();
         refreshLogs();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (logsReceiverRegistered) {
+            unregisterReceiver(logsChangedReceiver);
+            logsReceiverRegistered = false;
+        }
     }
 
     @Override
@@ -626,10 +654,8 @@ public class MainActivity extends AppCompatActivity {
         boolean notificationsGranted = hasNotificationPermission();
         if (smsGranted && notificationsGranted) {
             Toast.makeText(this, R.string.toast_permission_granted, Toast.LENGTH_SHORT).show();
-            if (hasStoragePermission()) {
-                requestIgnoreBatteryOptimizations();
-                startSmsService();
-            }
+            requestIgnoreBatteryOptimizations();
+            startSmsService();
         } else {
             Toast.makeText(this, R.string.toast_permission_denied, Toast.LENGTH_LONG).show();
             if (!shouldShowRequestPermissionRationale(Manifest.permission.RECEIVE_SMS)) {

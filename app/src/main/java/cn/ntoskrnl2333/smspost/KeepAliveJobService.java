@@ -27,6 +27,8 @@ public class KeepAliveJobService extends JobService {
                 } else {
                     KeepAliveManager.ensureServiceRunning(KeepAliveJobService.this, "job_" + jobId);
                     KeepAliveManager.scheduleWatchdogJob(KeepAliveJobService.this);
+                    // 看门狗除了拉起服务，也把卡在队列里的短信再发一次。
+                    SmsFlusher.flushBlocking(KeepAliveJobService.this);
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "job work failed: " + jobId, t);

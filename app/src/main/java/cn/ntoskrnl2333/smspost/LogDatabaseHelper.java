@@ -184,12 +184,18 @@ public class LogDatabaseHelper {
         return result;
     }
 
-    /** 回写结果：成功出队；失败累计次数，超过上限放弃。 */
-    public synchronized void markResult(long id, boolean success, String status) {
+    /**
+     * 回写结果：成功出队；网络类失败留在队列里等下次重试；只有服务端明确拒绝
+     * 才累计 attempts，到达上限才放弃（避免断网几天就把积压短信清空）。
+     */
+    public synchronized void markResult(long id, boolean success, boolean retryable, String status) {
         ContentValues values = new ContentValues();
         values.put(COLUMN_STATUS, status);
         if (success) {
             values.put(COLUMN_QUEUED, 0);
+            values.put(COLUMN_ATTEMPTS, 0);
+        } else if (retryable) {
+            values.put(COLUMN_QUEUED, 1);
         } else {
             int attempts = getAttempts(id) + 1;
             values.put(COLUMN_ATTEMPTS, attempts);

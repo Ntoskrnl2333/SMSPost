@@ -77,11 +77,15 @@ public class SmsReceiver extends BroadcastReceiver {
         if (KeepAliveManager.isUserStopped(context)) {
             Log.i(TAG, "forwarding stopped by user; sms queued for later");
         } else {
+            // 服务已经在跑时 ensureServiceRunning 只会返回 true，不会给服务发任何命令，
+            // 而补发只发生在 onStartCommand 里——这里不主动触发的话，短信会一直卡在队列里。
+            SmsFlusher.flushAsync(context);
             boolean started = KeepAliveManager.ensureServiceRunning(context, "sms_received");
             if (!started) {
                 KeepAliveManager.requestFlushJob(context);
             }
         }
         StatusWidgetProvider.refreshAll(context);
+        SmsFlusher.notifyLogsChanged(context);
     }
 }
